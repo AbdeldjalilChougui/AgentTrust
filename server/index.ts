@@ -1,7 +1,7 @@
 // AgentTrust server: owner API, agent API, store kit, storefronts, demo runs.
 import express, { type NextFunction, type Request, type Response } from "express";
 import { BASE_URL, PAYPAL_MODE, PORT, WEB_URL } from "./env.js";
-import { db, findAgentByToken, findStore, load, mandateOf, ownerOf, reputation, save, type Agent } from "./db.js";
+import { db, findAgentByToken, findStore, load, mandateOf, ownerOf, reputation, rollDay, save, type Agent } from "./db.js";
 import { PayPalMock, createProvider } from "./paypal.js";
 import { DEMO_AGENT, DEMO_OWNER, resetDemo, seed } from "./seed.js";
 import { resetRenewals, storefrontRouter } from "./stores/storefront.js";
@@ -40,7 +40,11 @@ const ownerOnly = (req: Request, res: Response, next: NextFunction) => {
   next();
 };
 const owner = () => ownerOf(DEMO_OWNER)!;
-const mandate = () => mandateOf(DEMO_AGENT)!;
+const mandate = () => {
+  const m = mandateOf(DEMO_AGENT)!;
+  rollDay(m);
+  return m;
+};
 
 function storeView(s: ReturnType<typeof findStore> & object) {
   const rule = mandate().stores.find((r) => r.storeId === s.id);

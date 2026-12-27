@@ -75,6 +75,8 @@ export type Purchase = {
   productName: string;
   listedPrice: number;
   invoiceAmount: number;
+  /** The 24h window (mandate.dayStart) this purchase was counted in. */
+  budgetDay?: string;
   status: PurchaseStatus;
   rule?: string;
   reason?: string;
@@ -117,6 +119,15 @@ export const findStore = (id: string) => state.stores.find((s) => s.id === id ||
 export const findAgentByToken = (token: string) => state.agents.find((a) => a.token === token);
 export const mandateOf = (agentId: string) => state.mandates.find((m) => m.agentId === agentId);
 export const ownerOf = (id: string) => state.owners.find((o) => o.id === id);
+
+/** A new 24h window resets today's counters. */
+export function rollDay(m: Mandate) {
+  if (Date.now() - Date.parse(m.dayStart) >= 86_400_000) {
+    m.dayStart = now();
+    m.spentToday = 0;
+    m.stores.forEach((s) => (s.spentToday = 0));
+  }
+}
 
 /** Share of finished sales the store delivered without void or refund. */
 export function reputation(s: Store) {

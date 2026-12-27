@@ -1,6 +1,6 @@
 // A deliberately ordinary shopping agent: it trusts stores and buys what it is
 // asked for. AgentTrust is what keeps the owner's PayPal safe.
-import { db, findStore, mandateOf, reputation, type Agent, type Purchase } from "./db.js";
+import { db, findStore, mandateOf, reputation, rollDay, type Agent, type Purchase } from "./db.js";
 import { currentModel, interact, textOf } from "./gemini.js";
 import { RULE_TEXT, onPurchase, type TrustEngine } from "./trust.js";
 import { TOOL_POLICY, runPayPalTool } from "./paypal-tools.js";
@@ -65,6 +65,7 @@ export function agentTools(engine: TrustEngine, agent: Agent) {
     budget() {
       const m = mandateOf(agent.id);
       if (!m) return { error: "no mandate" };
+      rollDay(m);
       return {
         paused: m.paused || agent.paused,
         per_purchase_cap_usd: m.perPurchaseCap,

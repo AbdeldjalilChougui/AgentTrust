@@ -4,7 +4,7 @@
 // A captured purchase can still be disputed: REFUND.
 import { createHash } from "node:crypto";
 import {
-  db, findStore, mandateOf, newId, now, ownerOf, reputation, round2, save,
+  db, findStore, mandateOf, newId, now, ownerOf, reputation, rollDay, round2, save,
   type Agent, type Mandate, type Product, type Purchase, type Store,
 } from "./db.js";
 import { PayPalError, type PaymentProvider } from "./paypal.js";
@@ -35,15 +35,6 @@ function step(p: Purchase, name: string, detail?: string) {
   for (const fn of listeners) fn(p, name);
 }
 
-/** A new 24h window resets today's counters. */
-function rollDay(m: Mandate) {
-  if (Date.now() - Date.parse(m.dayStart) >= 86_400_000) {
-    m.dayStart = now();
-    m.spentToday = 0;
-    m.stores.forEach((s) => (s.spentToday = 0));
-  }
-}
-
 function checkRules(agent: Agent, m: Mandate, store: Store, product: Product, amount: number): string | null {
   const owner = ownerOf(m.ownerId);
   if (m.paused) return "OwnerPaused";
@@ -72,17 +63,30 @@ async function post(url: string, body: object, timeoutMs: number) {
   return res;
 }
 
-const credit = (m: Mandate, storeId: string, amount: number, createdAt: string) => {
-  if (Date.parse(createdAt) >= Date.parse(m.dayStart)) {
-    m.spentToday = round2(Math.max(0, m.spentToday - amount));
-    const rule = m.stores.find((s) => s.storeId === storeId);
-    if (rule) rule.spentToday = round2(Math.max(0, rule.spentToday - amount));
-  }
-};
+/** Counts a purchase against today's budgets. */
+function reserve(m: Mandate, p: Purchase) {
+  p.budgetDay = m.dayStart;
+  m.spentToday = round2(m.spentToday + p.invoiceAmount);
+  const rule = m.stores.find((s) => s.storeId === p.storeId);
+  if (rule) rule.spentToday = round2(rule.spentToday + p.invoiceAmount);
+}
+
+/** Gives the budget back, if the purchase was counted in the current window. */
+function credit(m: Mandate, p: Purchase) {
+  rollDay(m);
+  const today = p.budgetDay ? p.budgetDay === m.dayStart : Date.parse(p.createdAt) >= Date.parse(m.dayStart);
+  if (!today) return;
+  m.spentToday = round2(Math.max(0, m.spentToday - p.invoiceAmount));
+  const rule = m.stores.find((s) => s.storeId === p.storeId);
+  if (rule) rule.spentToday = round2(Math.max(0, rule.spentToday - p.invoiceAmount));
+}
 
 export type BuyResult = { purchase: Purchase; data?: unknown };
 
 export class TrustEngine {
+  /** Purchases with a refund on its way to PayPal. */
+  private refunding = new Set<string>();
+
   constructor(readonly paypal: PaymentProvider) {}
 
   async buy(agent: Agent, req: { store: string; productId?: string; params?: Record<string, string> }): Promise<BuyResult> {
@@ -120,11 +124,14 @@ export class TrustEngine {
     // 1. The store quotes. Its listing price is what the owner approved.
     let amount = product.price;
     try {
-      const q = await (await post(`${store.storefrontUrl}/quote`, { productId: product.id, params: req.params ?? {}, buyer: agent.id }, 10_000)).json();
-      amount = round2(Number(q.amount));
+      const res = await post(`${store.storefrontUrl}/quote`, { productId: product.id, params: req.params ?? {}, buyer: agent.id }, 10_000);
+      const q = (await res.json()) as { amount?: unknown };
+      // NaN and negative amounts would pass every "is it too much?" rule below.
+      amount = typeof q.amount === "number" ? round2(q.amount) : NaN;
+      if (!res.ok || !Number.isFinite(amount) || amount <= 0) throw new Error("invalid quote");
     } catch {
       p.status = "failed";
-      p.reason = "store did not quote";
+      p.reason = "store did not send a valid quote";
       step(p, "failed", p.reason);
       return { purchase: p };
     }
@@ -140,7 +147,9 @@ export class TrustEngine {
       return { purchase: p };
     }
 
-    // 3. Hold the money on the owner's PayPal. Nothing is charged yet.
+    // 3. Hold the money on the owner's PayPal. Nothing is charged yet. The budget
+    // is taken first: another purchase can arrive while PayPal is answering.
+    reserve(m, p);
     const owner = ownerOf(m.ownerId)!;
     try {
       const a = await this.paypal.authorize({
@@ -153,15 +162,13 @@ export class TrustEngine {
       p.paypal.orderId = a.orderId;
       p.paypal.authorizationId = a.authorizationId;
     } catch (e) {
+      credit(m, p);
       p.status = "failed";
       p.reason = `PayPal: ${(e as Error).message}`;
       step(p, "failed", p.reason);
       return { purchase: p };
     }
     p.status = "authorized";
-    m.spentToday = round2(m.spentToday + amount);
-    const storeRule = m.stores.find((s) => s.storeId === store.id)!;
-    storeRule.spentToday = round2(storeRule.spentToday + amount);
     store.stats.sales++;
     step(p, "authorized", `$${amount.toFixed(2)} held on PayPal, not charged`);
 
@@ -216,9 +223,11 @@ export class TrustEngine {
           }
         }
       } catch (e) {
-        p.status = "failed";
+        // Don't leave the owner's money on hold. If the capture did go through
+        // (a lost answer), PayPal refuses the void and the purchase stays failed.
         p.reason = `capture failed: ${(e as Error).message}`;
-        step(p, "failed", p.reason);
+        step(p, "capture failed", p.reason);
+        await this.release(p, m, store);
       }
     } else {
       p.reason = p.verdict?.reason ?? p.reason ?? "not delivered";
@@ -240,7 +249,7 @@ export class TrustEngine {
       p.status = "voided";
       store.stats.voided++;
       m.totalVoided = round2(m.totalVoided + p.invoiceAmount);
-      credit(m, store.id, p.invoiceAmount, p.createdAt);
+      credit(m, p);
       step(p, "voided", `hold released, nothing charged: ${p.reason}`);
     } catch (e) {
       p.status = "failed";
@@ -253,10 +262,16 @@ export class TrustEngine {
     const p = db().purchases.find((x) => x.id === purchaseId);
     if (!p) throw new Error("unknown purchase");
     if (p.status !== "captured" || !p.paypal.captureId) throw new Error(`purchase is ${p.status}, only captured purchases can be refunded`);
+    if (this.refunding.has(p.id)) throw new Error("a refund for this purchase is already in progress");
     const store = findStore(p.storeId)!;
     const m = db().mandates.find((x) => x.id === p.mandateId)!;
-    const r = await this.paypal.refund(p.paypal.captureId, p.invoiceAmount, `AgentTrust dispute: ${reason}`);
-    p.paypal.refundId = r.refundId;
+    this.refunding.add(p.id);
+    try {
+      const r = await this.paypal.refund(p.paypal.captureId, p.invoiceAmount, `AgentTrust dispute: ${reason}`);
+      p.paypal.refundId = r.refundId;
+    } finally {
+      this.refunding.delete(p.id);
+    }
     p.status = "refunded";
     p.reason = reason;
     store.stats.refunded++;
@@ -264,7 +279,7 @@ export class TrustEngine {
     store.stats.revenue = round2(Math.max(0, store.stats.revenue - p.invoiceAmount));
     m.totalRefunded = round2(m.totalRefunded + p.invoiceAmount);
     m.totalCaptured = round2(Math.max(0, m.totalCaptured - p.invoiceAmount));
-    credit(m, store.id, p.invoiceAmount, p.createdAt);
+    credit(m, p);
     step(p, "refunded", `$${p.invoiceAmount.toFixed(2)} refunded: ${reason}`);
     return p;
   }

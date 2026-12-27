@@ -1,5 +1,6 @@
 {
   "name": "agenttrust",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Safe payments for AI agents on PayPal: mandates, authorize-then-capture escrow, verified delivery, agent-ready stores",
@@ -10,7 +11,8 @@
     "agent": "tsx scripts/agent-cli.ts",
     "mcp": "tsx mcp/server.ts",
     "web": "pnpm --filter web dev",
-    "test": "tsx scripts/e2e.ts",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "e2e": "tsx scripts/e2e.ts",
     "paypal:check": "tsx scripts/paypal-check.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },

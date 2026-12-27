@@ -9,5 +9,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["server", "mcp", "scripts"]
+  "include": ["server", "mcp", "scripts", "tests"]
 }
