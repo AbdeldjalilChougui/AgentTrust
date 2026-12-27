@@ -3,7 +3,7 @@ tags:
   - memory
   - index
   - agenttrust
-last_updated: 2026-11-09
+last_updated: 2026-12-27
 ---
 
 # AgentTrust
@@ -31,5 +31,4 @@ Safe PayPal payments for AI agents: owner mandate + PayPal authorize/capture/voi
 - [[web]] — dashboard, marketplace, store kit UI
 
 ## To revisit
-- Real sandbox not yet tested: needs PAYPAL_CLIENT_ID/SECRET with Vault enabled
-- Single demo owner (no auth on owner API besides refusing agent tokens)
+- The owner API has no real login: it only refuses agent tokens. Fine for a sandbox demo, not for real money

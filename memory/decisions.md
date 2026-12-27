@@ -3,10 +3,15 @@ tags:
   - memory
   - decisions
   - agenttrust
-last_updated: 2026-11-09
+last_updated: 2026-12-27
 ---
 
 # Decisions
+
+## 2026-12-27 — Budget is reserved before the hold
+- **Decision:** a purchase counts against the budgets before PayPal is called, and is credited back if the hold is refused or voided. `budgetDay` on the purchase says which 24h window it was counted in.
+- **Why:** purchases can overlap while PayPal answers; checking first and counting later let them pass the limits together.
+- Affects: [[trust-engine]]
 
 ## 2026-11-09 — PayPal authorization as escrow
 - **Decision:** every agent purchase is an Orders v2 AUTHORIZE; capture only after verified delivery, void otherwise.

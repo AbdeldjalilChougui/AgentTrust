@@ -106,7 +106,10 @@ pnpm web                              # :5190
 4. Open the dashboard, press **Connect PayPal**, log in with a **sandbox personal** account.
 5. Optional: add a webhook in the app pointing to `/webhooks/paypal` and set `PAYPAL_WEBHOOK_ID`.
 
-Tests: `pnpm test` runs 14 end-to-end checks through the HTTP API.
+Tests: `pnpm test` runs the trust engine's unit tests (no server, no PayPal, no
+AI). `pnpm e2e` runs 14 end-to-end checks through the HTTP API of a running
+`pnpm server`.
+
 Terminal agent: `pnpm agent "Book me a hotel room in Paris for tomorrow night"` or `pnpm agent attack`.
 
 ## Repository
@@ -120,6 +123,7 @@ Terminal agent: `pnpm agent "Book me a hotel room in Paris for tomorrow night"` 
 | `server/storekit.ts` | AI catalog builder, store publishing |
 | `server/stores/` | Storefront protocol and demo stores |
 | `server/agent.ts` | Gemini shopping agent and the stolen-token scene |
+| `tests/` | Unit tests of the rules, budgets, holds and delivery checks |
 | `mcp/server.ts` | MCP server for any agent |
 | `web/` | Dashboard, marketplace, store kit (React, Tailwind, AG Grid) |
 
@@ -127,7 +131,7 @@ Terminal agent: `pnpm agent "Book me a hotel room in Paris for tomorrow night"` 
 
 - Sandbox only: no real money moves. Demo store deliveries (bookings, tickets, tracking numbers) are generated.
 - PayPal honors an authorization for 3 days, which covers digital goods, bookings and short shipping; longer deliveries would reauthorize.
-- Delivery verification combines format checks with an AI judgement against the product's promised deliverable; each delivery's content hash is kept with the purchase.
+- Delivery verification combines format checks with an AI judgement against the product's promised deliverable. Without AI (no key, or quota used up) only the format checks and a search for obvious placeholders run; each delivery's content hash is kept with the purchase.
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/abdeldjalilchougui-agenttrust-1it70p?v=34ae41117dfd15defb31bc24172a4b18)](https://m8ven.ai/mcp/abdeldjalilchougui-agenttrust-1it70p?s=readme)
 

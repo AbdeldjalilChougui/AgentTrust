@@ -3,7 +3,7 @@ tags:
   - memory
   - module
   - agenttrust
-last_updated: 2026-11-09
+last_updated: 2026-12-27
 related_files:
   - "server/trust.ts"
   - "server/verify.ts"
@@ -23,6 +23,6 @@ related_files:
 
 ## Gotchas
 > [!warning]
-> Spend is counted at authorization and credited back on void/refund. AI verifier treats download links/licence keys (digital) and booking links (service) as delivered.
+> Spend is counted just before the authorization (`reserve`) and credited back on void/refund. AI verifier treats download links/licence keys (digital) and booking links (service) as delivered.
 
 See also: [[decisions]], [[architecture]]
